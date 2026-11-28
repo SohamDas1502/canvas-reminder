@@ -1,4 +1,4 @@
-/* Canvas Reminder: one narrow column, step cards for setup, a calm dashboard. */
+/* Duely: one narrow column, step cards for setup, a calm dashboard. */
 :root {
   --bg: #f5f7f6;
   --panel: #ffffff;
@@ -179,3 +179,14 @@ footer { color: var(--muted); font-size: 14px; display: flex; flex-direction: co
   .card { animation: rise 0.25s ease-out both; }
   @keyframes rise { from { transform: translateY(6px); opacity: 0.6; } to { transform: none; opacity: 1; } }
 }
+.guide button.link { align-self: flex-start; }
+
+a.button { display: inline-flex; align-items: center; text-decoration: none; padding: 10px 16px; border-radius: 8px; font-weight: 700; }
+a.button.primary { background: var(--accent); color: #fff; }
+
+.apple-step { display: flex; gap: 12px; align-items: flex-start; }
+.apple-step .num { flex: 0 0 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff;
+  display: grid; place-items: center; font-weight: 700; font-size: 14px; margin-top: 1px; }
+.apple-step > div { min-width: 0; flex: 1; }
+.apple-step > div > * + * { margin-top: 8px; }
+#apple-setup { display: flex; flex-direction: column; gap: 14px; }

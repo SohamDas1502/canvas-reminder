@@ -103,7 +103,7 @@ def test_gcal_upsert_puts_deterministic_event_with_popup_reminders() -> None:
         == event_id
     )
     event = body(1)
-    assert event["id"] == event_id and event["summary"] == "Due: Essay [ABC10001_2026_SM2]"
+    assert event["id"] == event_id and event["summary"] == "Due: Essay (ABC10001)"
     assert event["start"] == {
         "dateTime": "2026-10-24T23:59:00+11:00",
         "timeZone": "Australia/Melbourne",
@@ -165,7 +165,7 @@ def test_todo_creates_list_and_task_with_linked_resource() -> None:
 
     assert notifier.upsert(RECORD, LEADS, None) == "task1"
     task = json.loads(responses.calls[-1].request.body)
-    assert task["title"] == "Essay [ABC10001_2026_SM2]"
+    assert task["title"] == "Essay (ABC10001)"
     assert task["dueDateTime"] == {"dateTime": "2026-10-24T23:59:00", "timeZone": mstodo.GRAPH_TZ}
     assert task["reminderDateTime"]["dateTime"] == "2026-10-22T23:59:00"  # longest lead
     assert task["linkedResources"][0]["externalId"] == RECORD.uid

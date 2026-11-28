@@ -16,7 +16,7 @@ ESSAY = stored(make_assignment("event-assignment-1"))  # due Sat 24 Oct 23:59 AE
 
 def test_feed_items_carry_due_alert_and_matching_tag() -> None:
     [item] = apple.build_feed([ESSAY], CONFIG, NOW)["items"]
-    assert item["title"] == "Essay [ABC10001_2026_SM2]"
+    assert item["title"] == "Essay (ABC10001)"
     assert item["due"] == "2026-10-24T23:59:00+11:00"
     assert item["alert"] == "2026-10-22T23:59:00+11:00"  # 2 days before
     assert item["alert_text"] == "Thu 22 Oct, 11:59 pm AEDT"

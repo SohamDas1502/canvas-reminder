@@ -34,3 +34,6 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+# Built and signed by `make shortcut` (web_publish rebuilds it when missing)
+web/site/Duely.shortcut

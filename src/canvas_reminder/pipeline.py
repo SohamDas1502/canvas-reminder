@@ -14,7 +14,7 @@ import hashlib
 import logging
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from botocore.exceptions import ClientError
@@ -43,7 +43,10 @@ class Deps:
     repo: StateRepository
     notifiers: Sequence[Notifier]
     fetch_feed: Callable[[], str]
-    setup_errors: list[str] = field(default_factory=list)  # channels that failed to build
+    setup_errors: list[str] = field(default_factory=list)
+    course_names: Callable[[str], str] | None = (
+        None  # code -> display name  # channels that failed to build
+    )
 
 
 def event_key(version: int) -> str:
@@ -62,6 +65,9 @@ def due_key(record: StoredAssignment, lead_seconds: int) -> str:
 def run(deps: Deps, now: datetime) -> dict[str, int]:
     config, repo = deps.config, deps.repo
     parsed = parse_assignments(deps.fetch_feed())
+    if deps.course_names is not None:
+        names = deps.course_names
+        parsed = [replace(a, course_name=names(a.course)) if a.course else a for a in parsed]
     records = repo.load_all()
     tracked = {uid: r for uid, r in records.items() if not config.is_ignored(r.course)}
     if looks_truncated(parsed, tracked, now):
@@ -102,7 +108,7 @@ def _record(repo: StateRepository, change: Change, now: datetime, quiet: set[str
     elif change.kind is ChangeKind.CHANGED and current and previous:
         repo.apply_change(current, previous.version, previous.due, now)
     elif change.kind is ChangeKind.UNCHANGED:
-        repo.touch(change.uid, now)
+        repo.touch(change.uid, now, current.course_name if current else "")
     elif change.kind is ChangeKind.REMOVED and previous:
         repo.mark_removed(change.uid, previous.version, now)
 
@@ -207,7 +213,7 @@ class Reconciler:
             ref = fresh.refs.get(reminder.name, {}).get("ref")
             leads = self._leads(reminder, fresh)
             new_ref = reminder.upsert(fresh, leads, ref)
-            fingerprint = sync_fingerprint(fresh, leads)
+            fingerprint = sync_fingerprint(fresh, leads, reminder.options_key())
             self._repo.commit_ref(record.uid, reminder.name, new_ref, fingerprint, lease)
             self.counts[f"{reminder.name}_synced"] += 1
         except Exception as exc:
@@ -222,7 +228,9 @@ class Reconciler:
 
     def _is_synced(self, reminder: ReminderNotifier, record: StoredAssignment) -> bool:
         stored = record.refs.get(reminder.name, {}).get("hash")
-        return stored == sync_fingerprint(record, self._leads(reminder, record))
+        return stored == sync_fingerprint(
+            record, self._leads(reminder, record), reminder.options_key()
+        )
 
     def _fail(self, channel: str, uid: str, exc: Exception) -> None:
         message = f"{channel} failed for {uid}: {type(exc).__name__}: {exc}"
@@ -230,11 +238,18 @@ class Reconciler:
         self.errors.append(message)
 
 
-def sync_fingerprint(record: StoredAssignment, leads: Sequence[timedelta]) -> str:
-    """What a reminder was last synced with: the assignment's content *and* its lead times,
-    so changing lead times in config (or a single-alert reminder moving on) updates it."""
+def sync_fingerprint(
+    record: StoredAssignment, leads: Sequence[timedelta], options: str = ""
+) -> str:
+    """What a reminder was last synced with: the assignment's content, its lead times and
+    the channel's options, so changing any of them (or a single-alert reminder moving on)
+    updates it."""
     seconds = ",".join(str(int(lead.total_seconds())) for lead in leads)
-    return hashlib.sha256(f"{record.content_hash}|{seconds}".encode()).hexdigest()
+    suffix = f"|{options}" if options else ""
+    # The label (title + course name) is included so a newly known course name
+    # renames existing reminders.
+    raw = f"{record.content_hash}|{seconds}{suffix}|{record.label}"
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 def _definitely_not_delivered(exc: Exception) -> bool:

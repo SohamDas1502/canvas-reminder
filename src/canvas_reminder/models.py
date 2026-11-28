@@ -23,6 +23,7 @@ class Assignment:
     due: datetime
     description: str = ""
     url: str | None = None
+    course_name: str = ""  # e.g. "Models of Computation"; see courses.py
 
     @property
     def content_hash(self) -> str:
@@ -51,10 +52,18 @@ class StoredAssignment:
     previous_due: datetime | None = None
     sent: frozenset[str] = frozenset()
     refs: dict[str, dict[str, str]] = field(default_factory=dict)
+    course_name: str = ""
+
+    @property
+    def course_display(self) -> str:
+        """The course's name when known, else its short code ("COMP30026")."""
+        if self.course_name:
+            return self.course_name
+        return self.course.split("_", 1)[0] if self.course else ""
 
     @property
     def label(self) -> str:
-        return f"{self.title} [{self.course}]" if self.course else self.title
+        return f"{self.title} ({self.course_display})" if self.course_display else self.title
 
 
 @dataclass(frozen=True)

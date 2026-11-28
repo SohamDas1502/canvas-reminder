@@ -10,12 +10,13 @@ Reminders get one alert each, so `alert` is the *next* upcoming lead time: with
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import logging
 import os
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import boto3
@@ -62,6 +63,54 @@ def build_feed(
             }
         )
     return {"generated": now.astimezone(LOCAL_TZ).isoformat(), "items": items}
+
+
+def delivery_fingerprint(item: dict[str, Any], record: StoredAssignment) -> str:
+    """What the phone must hold for this assignment: its content and its date. The "d"
+    marks this format; older fingerprints (plain hex) held the moving alert time."""
+    raw = f"{record.content_hash}|{item['alert']}"
+    return "d" + hashlib.sha256(raw.encode()).hexdigest()[:15]
+
+
+def pending_items(
+    records: Iterable[StoredAssignment],
+    config: Config,
+    now: datetime,
+    due_offset: timedelta = timedelta(0),
+) -> list[dict[str, Any]]:
+    """Reminders the phone doesn't have yet, for the one-tap Shortcut, which only adds
+    reminders and then confirms each one (see `/api/apple/ack`). A changed assignment is
+    sent again as "Updated: …"; nothing is ever sent twice once confirmed.
+
+    A Shortcut can give a reminder only one date, which Reminders shows as when it's due,
+    so that date is the Canvas due date (or `due_offset` before it, the student's "Task
+    due date" setting, if that's still ahead)."""
+    by_uid = {r.uid: r for r in records}
+    pending = []
+    for item in build_feed(by_uid.values(), config, now)["items"]:
+        if item["action"] == "delete":
+            continue
+        record = by_uid[item["id"]]
+        date = record.due - due_offset if record.due - due_offset > now else record.due
+        item = {
+            **item,
+            "alert": date.astimezone(LOCAL_TZ).isoformat(),
+            "alert_text": format_local(date),
+        }
+        fingerprint = delivery_fingerprint(item, record)
+        delivered = record.refs.get(CHANNEL, {}).get("hash")
+        if delivered == fingerprint:
+            continue
+        # Reminders sent under the old format had the wrong date: resend them as new.
+        prefix = "Updated: " if delivered and delivered.startswith("d") else ""
+        pending.append(
+            {
+                **item,
+                "title": f"{prefix}{item['title']} (due {item['due_text']})",
+                "version": fingerprint,
+            }
+        )
+    return pending
 
 
 def _deleted(record: StoredAssignment, config: Config) -> bool:

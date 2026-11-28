@@ -16,6 +16,7 @@ import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -28,7 +29,7 @@ from canvas_reminder.http_client import make_session  # noqa: E402
 from canvas_reminder.ics import fetch_ics as real_fetch_ics  # noqa: E402
 from canvas_reminder.models import Message  # noqa: E402
 from canvas_reminder.notifiers.ntfy import NtfyNotifier  # noqa: E402
-from canvas_reminder.web import api, worker  # noqa: E402
+from canvas_reminder.web import api, microsoft, ticktick, todoist, worker  # noqa: E402
 from canvas_reminder.web.feeds import FeedVault  # noqa: E402
 from canvas_reminder.web.users import UserStore  # noqa: E402
 from canvas_reminder.web.worker import WebContext  # noqa: E402
@@ -83,6 +84,14 @@ def build_context() -> WebContext:
         from_email="dev@example.edu",
         ntfy_server="https://ntfy.sh",
         app_url=f"http://127.0.0.1:{PORT}",
+        ms_tokens=FeedVault(boto3.client("ssm", region_name="ap-southeast-2"), "/dev/microsoft"),
+        ms_app=lambda: microsoft.MicrosoftApp("dev-client", "dev-secret"),
+        todoist_tokens=FeedVault(boto3.client("ssm", region_name="ap-southeast-2"), "/dev/todoist"),
+        todoist_app=lambda: todoist.TodoistApp("dev-client", "dev-secret"),
+        ticktick_tokens=FeedVault(
+            boto3.client("ssm", region_name="ap-southeast-2"), "/dev/ticktick"
+        ),
+        ticktick_app=lambda: ticktick.TickTickApp("dev-client", "dev-secret"),
     )
 
 
@@ -174,8 +183,9 @@ class Handler(SimpleHTTPRequestHandler):
         if auth.startswith("dev."):
             email = base64.urlsafe_b64decode(auth[4:]).decode()
             claims = {"sub": "dev-" + email.replace("@", "-at-"), "email": email}
-        path = self.path.split("?")[0]
+        path, _, query = self.path.partition("?")
         event = {
+            "queryStringParameters": {k: v[0] for k, v in parse_qs(query).items()},
             "routeKey": f"{method} {path}",
             "rawPath": path,
             "body": self._raw_body() or None,
@@ -223,6 +233,19 @@ if __name__ == "__main__":
         api.fetch_ics = preview_fetch  # type: ignore[assignment]
         worker.fetch_ics = preview_fetch  # type: ignore[assignment]
         NtfyNotifier.send = print_ntfy  # type: ignore[method-assign]
+        # Fake Microsoft sign-in: "Connect" jumps straight back to the callback, approved.
+        microsoft.authorize_url = lambda app, redirect, state, challenge: (  # type: ignore[assignment]
+            f"/api/oauth/microsoft/callback?code=dev&state={state}"
+        )
+        microsoft.exchange_code = lambda *args: "dev-refresh-token"  # type: ignore[assignment]
+        todoist.authorize_url = lambda app, redirect, state: (  # type: ignore[assignment]
+            f"/api/oauth/todoist/callback?code=dev&state={state}"
+        )
+        todoist.exchange_code = lambda *args: {"access_token": "dev-token"}  # type: ignore[assignment]
+        ticktick.authorize_url = lambda app, redirect, state: (  # type: ignore[assignment]
+            f"/api/oauth/ticktick/callback?code=dev&state={state}"
+        )
+        ticktick.exchange_code = lambda *args: {"access_token": "dev-token"}  # type: ignore[assignment]
         print(
             f"Local preview at http://127.0.0.1:{PORT}  (sign-in code: {DEV_CODE}; Ctrl+C to stop)"
         )

@@ -19,9 +19,9 @@ Parameters:
     Description: Parameter Store path for secrets; parameters are /<prefix>/ics-url, /<prefix>/ntfy, ...
   BudgetLimitUsd:
     Type: Number
-    Default: 3
+    Default: 25  # above the web app's own budget, so Duely's costs don't pause this stack
     MinValue: 1
-    Description: Monthly AWS bill (USD, whole account) at which the kill switch pauses everything
+    Description: Monthly AWS bill (USD, whole account) at which the kill switch pauses this stack
   LogLevel:
     Type: String
     Default: INFO

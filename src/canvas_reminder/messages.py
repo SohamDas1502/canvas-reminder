@@ -45,12 +45,12 @@ def bootstrap_message(records: Sequence[StoredAssignment], now: datetime) -> Mes
     lines = [f"• {r.label}: {format_local(r.due)}" for r in shown]
     if len(records) > len(shown):
         lines.append(f"…and {len(records) - len(shown)} more")
-    title = f"Canvas reminders are on: tracking {len(records)} assignments"
+    title = f"Duely is on: tracking {len(records)} assignments"
     return Message(title, "\n".join(lines), ("white_check_mark",))
 
 
 def _with_course(title: str, record: StoredAssignment) -> str:
-    return f"{title} [{record.course}]" if record.course else title
+    return f"{title} ({record.course_display})" if record.course_display else title
 
 
 def digest_message(
@@ -65,5 +65,5 @@ def digest_message(
     if not upcoming:
         return None
     lines = [f"• {r.label}: {format_local(r.due)} (in {humanize(r.due - now)})" for r in upcoming]
-    title = f"Your {period} Canvas summary: {len(upcoming)} due in the next {days} days"
+    title = f"Your {period} summary: {len(upcoming)} due in the next {days} days"
     return Message(title, "\n".join(lines), ("spiral_calendar",))

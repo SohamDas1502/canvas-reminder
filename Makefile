@@ -6,7 +6,7 @@ REGION := ap-southeast-2
 -include deploy.env
 REQUIRE_ENV = @test -n "$(ALARM_EMAIL)" || (echo "Create deploy.env from deploy.env.example first" && exit 1)
 
-.PHONY: help setup lint format typecheck test check validate build local check-feed demo configure localstack local-real invoke deploy pause resume web-validate web-build web-deploy web-publish web-dev clean
+.PHONY: help setup lint format typecheck test check validate build local check-feed demo configure localstack local-real invoke deploy pause resume web-validate web-build web-deploy web-publish web-dns web-dev shortcut uni-report course-names email-logo clean
 
 help:  ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -81,14 +81,31 @@ web-build:  ## Build the multi-user web stack
 
 web-deploy: web-build  ## Deploy the web stack, then publish the site
 	$(REQUIRE_ENV)
-	cd web && sam deploy --parameter-overrides AlarmEmail=$(ALARM_EMAIL) FromEmail=$(FROM_EMAIL)
+	cd web && sam deploy --parameter-overrides AlarmEmail=$(ALARM_EMAIL) FromEmail=$(FROM_EMAIL) \
+		$(if $(MAIL_DOMAIN),MailDomain=$(MAIL_DOMAIN)) \
+		$(if $(SITE_DOMAIN),SiteDomain=$(SITE_DOMAIN) SiteCertificateArn=$(SITE_CERT_ARN))
 	$(BIN)/python scripts/web_publish.py
+
+web-dns:  ## DNS records to add at your domain registrar (email signing, website)
+	$(BIN)/python scripts/web_dns.py $(MAIL_DOMAIN) $(SITE_DOMAIN)
 
 web-publish:  ## Upload the website to S3 and refresh CloudFront
 	$(BIN)/python scripts/web_publish.py
 
 web-dev:  ## Website locally on http://127.0.0.1:8100 (fake sign-in code 123456, sample feed, nothing sent)
 	$(BIN)/python scripts/web_dev.py
+
+shortcut:  ## Build and sign the one-tap Apple Reminders shortcut (macOS)
+	$(BIN)/python scripts/build_shortcut.py
+
+uni-report:  ## Students per university, and which need a course-name reader
+	$(BIN)/python scripts/uni_report.py
+
+course-names:  ## Fill in course names the server couldn't look up (runs from your computer)
+	$(BIN)/python scripts/fill_course_names.py
+
+email-logo:  ## Render the website logo into PNGs for emails
+	$(BIN)/python scripts/build_email_logo.py
 
 clean:
 	rm -rf .aws-sam web/.aws-sam .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov

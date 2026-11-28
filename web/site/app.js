@@ -1,4 +1,4 @@
-// Canvas Reminder web app: sign in with an emailed code, a four-step setup, then a dashboard.
+// Duely web app: sign in with an emailed code, a four-step setup, then a dashboard.
 // No framework and no build step: each view is a function that renders into #app.
 
 const app = document.getElementById("app");
@@ -363,32 +363,165 @@ function channelsForm(me) {
         ${copyBox(me.ntfy_topic)}
         <p class="small muted">On your phone you can also open <a href="${esc(ntfyLink)}" target="_blank" rel="noopener">this link</a> and subscribe from there.</p>`)}
       ${choice("apple", "Apple Reminders", "A reminder in the Reminders app on your iPhone, via a Shortcut.", `
-        <p>A Shortcut on your iPhone checks for new assignments a few times a day and adds them to Reminders.</p>
         <div id="apple-setup">${appleSetup(me)}</div>`)}
+      ${todoChoice(me)}
     </div>`;
 }
+
+const TODO_DUE = [["due", "On the Canvas due date"], ["1d", "1 day early"], ["2d", "2 days early"], ["3d", "3 days early"]];
+const TODO_REPEAT = [["none", "Don't repeat"], ["daily", "Every day until it's due"], ["weekly", "Every week until it's due"]];
+
+// Task apps connected with a sign-in (OAuth). `flag` and `available` are fields of /me.
+const TASK_APPS = [
+  {
+    provider: "microsoft", channel: "mstodo", title: "Microsoft To Do",
+    summary: 'A task per assignment in a "Canvas" list, with a due date and reminder.',
+    flag: "microsoft_connected", available: "microsoft_available",
+    note: "Personal accounts (Outlook, Hotmail) always work. Some universities block connecting apps to student accounts.",
+  },
+  {
+    provider: "todoist", channel: "todoist", title: "Todoist",
+    summary: 'A task per assignment in a "Canvas" project, with its due date.',
+    flag: "todoist_connected", available: "todoist_available",
+    note: "Free Todoist shows due dates; reminder alerts need Todoist Pro.",
+  },
+  {
+    provider: "ticktick", channel: "ticktick", title: "TickTick",
+    summary: 'A task per assignment in a "Canvas" list, with a reminder at each of your reminder times.',
+    flag: "ticktick_connected", available: "ticktick_available",
+    note: "Works on TickTick's free plan, including reminders.",
+  },
+];
+
+function taskAppChoice(me, appInfo) {
+  const on = me.channels.includes(appInfo.channel);
+  if (!me[appInfo.available] || !me[appInfo.flag]) {
+    const body = me[appInfo.available]
+      ? `<p>Sign in with ${appInfo.title} once. We'll add your assignments and keep them up to date.</p>
+         <div class="row"><button type="button" class="secondary" data-connect="${appInfo.provider}">Connect ${appInfo.title}</button></div>
+         <p class="small muted">${esc(appInfo.note)}</p>`
+      : `<p class="small muted">Coming soon.</p>`;
+    return `
+      <div class="choice" data-choice="${appInfo.channel}">
+        <div class="choice-head"><input type="checkbox" disabled aria-label="${appInfo.title}">
+          <span><span class="title">${appInfo.title}</span><span class="small muted">${esc(appInfo.summary)}</span></span>
+        </div>
+        <div class="guide">${body}</div>
+      </div>`;
+  }
+  return `
+    <div class="choice ${on ? "on" : ""}" data-choice="${appInfo.channel}">
+      <label class="choice-head">
+        <input type="checkbox" name="channel" value="${appInfo.channel}" ${on ? "checked" : ""}>
+        <span><span class="title">${appInfo.title}</span><span class="small muted">Connected. ${esc(appInfo.summary)}</span></span>
+      </label>
+      <div class="guide ${on ? "" : "hidden"}">
+        <p class="small muted">${esc(appInfo.note)}</p>
+        <button type="button" class="link" data-disconnect="${appInfo.provider}">Disconnect ${appInfo.title}</button>
+      </div>
+    </div>`;
+}
+
+function todoChoice(me) {
+  const apps = TASK_APPS.map((a) => taskAppChoice(me, a)).join("");
+  if (!TASK_APPS.some((a) => me[a.flag]) && !me.channels.includes("apple")) return apps;
+  const options = (name, list, current) => list.map(([value, label]) => `
+    <label class="chip"><input type="radio" name="${name}" value="${value}" ${current === value ? "checked" : ""}><span>${label}</span></label>`).join("");
+  return apps + `
+    <div class="choice">
+      <span class="title">Task settings (Apple Reminders and task apps)</span>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <h3>Task due date</h3>
+        <div class="chips">${options("todo_due", TODO_DUE, me.todo_due)}</div>
+        <h3>Repeat the task</h3>
+        <div class="chips">${options("todo_repeat", TODO_REPEAT, me.todo_repeat)}</div>
+        <p class="small muted">A repeating task comes back after you tick it off, until the due date. Apple Reminders uses the due date setting but doesn't repeat.</p>
+      </div>
+    </div>`;
+}
+
+const RETURN_MESSAGES = {
+  microsoft: {
+    connected: ["ok", "Microsoft To Do is connected. Your assignments will appear in a \"Canvas\" list within 30 minutes."],
+    cancelled: ["warn", "Microsoft sign-in was cancelled. Nothing was connected."],
+    blocked: ["error", "Your organisation (for example your university) doesn't allow connecting apps. Try a personal Microsoft account such as Outlook or Hotmail."],
+    expired: ["error", "That Microsoft sign-in took too long or was already used. Please try again."],
+    failed: ["error", "Microsoft sign-in didn't complete. Please try again."],
+  },
+  ticktick: {
+    connected: ["ok", "TickTick is connected. Your assignments will appear in a \"Canvas\" list within 30 minutes."],
+    cancelled: ["warn", "TickTick sign-in was cancelled. Nothing was connected."],
+    expired: ["error", "That TickTick sign-in took too long or was already used. Please try again."],
+    failed: ["error", "TickTick sign-in didn't complete. Please try again."],
+  },
+  todoist: {
+    connected: ["ok", "Todoist is connected. Your assignments will appear in a \"Canvas\" project within 30 minutes."],
+    cancelled: ["warn", "Todoist sign-in was cancelled. Nothing was connected."],
+    expired: ["error", "That Todoist sign-in took too long or was already used. Please try again."],
+    failed: ["error", "Todoist sign-in didn't complete. Please try again."],
+  },
+};
+
+// Bound once: Connect / Disconnect buttons are re-created on every render.
+app.addEventListener("click", async (event) => {
+  const connect = event.target.closest("[data-connect]");
+  const disconnect = event.target.closest("[data-disconnect]");
+  if (connect) {
+    busy(connect, true, "Opening sign-in…");
+    try {
+      const { url } = await api("POST", `/me/${connect.dataset.connect}/connect`);
+      window.location.assign(url);
+    } catch (error) {
+      busy(connect, false);
+      alertBox(error.message);
+    }
+  } else if (disconnect) {
+    busy(disconnect, true, "Disconnecting…");
+    try {
+      state.me = { ...state.me, ...(await api("POST", `/me/${disconnect.dataset.disconnect}/disconnect`)) };
+      viewDashboard();
+    } catch (error) {
+      busy(disconnect, false);
+      alertBox(error.message);
+    }
+  }
+});
 
 function appleSetup(me) {
   if (state.appleToken) {
     return `
-      <ol class="howto">
-        <li>In <strong>Reminders</strong>, create a list called <strong>Canvas</strong>.</li>
-        <li>In <strong>Shortcuts</strong>, add <strong>Get Contents of URL</strong> with this address:</li>
-      </ol>
-      ${copyBox(me.apple_feed_url)}
-      <ol class="howto" start="3">
-        <li>Under <em>Headers</em>, add <strong>Authorization</strong> with this value (shown once, so copy it now):</li>
-      </ol>
-      ${copyBox(`Bearer ${state.appleToken}`)}
-      <ol class="howto" start="4">
-        <li>For each item in <code>items</code>: find a reminder whose notes contain its <code>tag</code>; update it, or add one with its <code>title</code>, <code>due</code>, <code>alert</code> and <code>notes</code>.</li>
-        <li>In <strong>Automation</strong>, run the shortcut daily at 8 am, 1 pm and 6 pm.</li>
-      </ol>
-      <p class="small"><a href="/help.html#apple" target="_blank" rel="noopener">Full step-by-step Shortcut guide</a></p>`;
+      <p><strong>Do these steps on your iPhone</strong> (open this page in Safari on your phone).</p>
+      <div class="apple-step"><span class="num">1</span><div>
+        <strong>Copy your code.</strong> It's shown only once.
+        ${copyBox(state.appleToken)}
+      </div></div>
+      <div class="apple-step"><span class="num">2</span><div>
+        <strong>Add the shortcut.</strong> Tap the button, then <em>Add Shortcut</em>. When it asks, paste your code.
+        <div class="row"><a class="button primary" href="/Duely.shortcut">Get the shortcut</a></div>
+      </div></div>
+      <div class="apple-step"><span class="num">3</span><div>
+        <strong>Run it once.</strong> In the Shortcuts app, tap <em>Duely</em>. Tap <em>Allow</em> when it asks.
+        Your assignments appear in the Reminders app, each with an alert.
+      </div></div>
+      <div class="apple-step"><span class="num">4</span><div>
+        <strong>Make it automatic</strong> (one time, 20 seconds), so new assignments arrive by themselves:
+        <ol class="howto">
+          <li>In Shortcuts, tap <em>Automation</em> at the bottom, then <em>+</em>.</li>
+          <li>Choose <em>Time of Day</em>, set <em>8:00 am</em> and <em>Daily</em>.</li>
+          <li>Choose <em>Run Immediately</em>, tap <em>Next</em>, pick <em>Duely</em>.</li>
+        </ol>
+        <p class="small muted">Apple doesn't let websites set this up for you, so this is the only step you do by hand.</p>
+      </div></div>
+      <details class="small"><summary>Optional: put them in their own list</summary>
+        <p>Create a list called "Canvas" in Reminders. Then open the shortcut, tap <em>Reminders</em> in the
+        "Add … to Reminders" step and choose <em>Canvas</em>.</p>
+      </details>`;
   }
   return `
-    <p class="small muted">${me.apple_token_set ? "You already have a Shortcut token. Making a new one stops the old one working." : "You'll need a personal token for the Shortcut."}</p>
-    <button type="button" class="secondary" id="apple-token">${me.apple_token_set ? "Make a new token" : "Create my Shortcut token"}</button>`;
+    <p>Your assignments go into Apple's Reminders app, each on its due date (or earlier, if you choose).
+    Setup takes about a minute on your iPhone.</p>
+    ${me.apple_token_set ? `<p class="small muted">Already set up? You're done. Make a new code only if you're reinstalling (the old one stops working).</p>` : ""}
+    <button type="button" class="secondary" id="apple-token">${me.apple_token_set ? "Make a new code" : "Start setup"}</button>`;
 }
 
 function bindChannels() {
@@ -409,6 +542,10 @@ app.addEventListener("click", async (event) => {
   try {
     state.appleToken = (await api("POST", "/me/apple-token")).token;
     state.me.apple_token_set = true;
+    // The server turns Apple Reminders on with the code; match the checkbox.
+    if (!state.me.channels.includes("apple")) state.me.channels.push("apple");
+    const box = app.querySelector('input[name="channel"][value="apple"]');
+    if (box) box.checked = true;
     document.getElementById("apple-setup").innerHTML = appleSetup(state.me);
   } catch (error) {
     busy(event.target, false);
@@ -452,6 +589,10 @@ function readPreferences() {
     lead_times: leadInputs.length ? [...new Set([...leads, ...custom])] : state.me.lead_times,
     digest: app.querySelector("input[name=digest]:checked")?.value || state.me.digest,
     paused: state.me.status === "paused",
+    ...(app.querySelector("input[name=todo_due]") ? {
+      todo_due: app.querySelector("input[name=todo_due]:checked")?.value || state.me.todo_due,
+      todo_repeat: app.querySelector("input[name=todo_repeat]:checked")?.value || state.me.todo_repeat,
+    } : {}),
   };
 }
 
@@ -486,7 +627,7 @@ function viewStep2() {
     <section class="card">
       ${stepsBar(2)}
       <h2>Where should we remind you?</h2>
-      <p class="muted">Pick as many as you like. Google Calendar and Microsoft To Do are coming soon.</p>
+      <p class="muted">Pick as many as you like. Google Calendar is coming soon.</p>
       ${channelsForm(state.me)}
       <div id="msg" class="hidden"></div>
       <div class="row"><button class="primary" id="next">Next: when</button><button class="secondary" id="back">Back</button></div>
@@ -585,7 +726,7 @@ async function viewDashboard() {
     </section>
 
     <section class="card">
-      <details class="section"><summary>Where you're reminded: ${esc(me.channels.map((c) => ({ email: "Email", ntfy: "Phone", apple: "Apple Reminders" })[c]).join(", "))}</summary>
+      <details class="section"><summary>Where you're reminded: ${esc(me.channels.map((c) => ({ email: "Email", ntfy: "Phone", apple: "Apple Reminders", mstodo: "Microsoft To Do", todoist: "Todoist", ticktick: "TickTick" })[c]).join(", "))}</summary>
         <div>${channelsForm(me)}<div class="row"><button class="primary" id="save-channels">Save</button></div><div id="channels-msg" class="hidden"></div></div>
       </details>
     </section>
@@ -642,7 +783,7 @@ async function viewDashboard() {
       store(SESSION_KEY, null);
       state.me = null;
       who.innerHTML = "";
-      render(`<section class="card"><h2>Your account is deleted</h2><p>Everything we stored about you is gone. Thanks for trying Canvas Reminder.</p></section>`);
+      render(`<section class="card"><h2>Your account is deleted</h2><p>Everything we stored about you is gone. Thanks for trying Duely.</p></section>`);
     } catch (error) {
       notice(msg, "error", error.message);
       busy(event.target, false);
@@ -667,7 +808,19 @@ async function start() {
   who.innerHTML = `<span>${esc(state.me.email)}</span><button class="link" id="sign-out">Sign out</button>`;
   document.getElementById("sign-out").addEventListener("click", signOut);
   if (!state.me.feed_connected) viewStep1();
-  else viewDashboard();
+  else await viewDashboard();
+  showReturnMessage();
+}
+
+// After connecting an app we land back on /?microsoft=<outcome> or /?todoist=<outcome>.
+function showReturnMessage() {
+  const params = new URLSearchParams(window.location.search);
+  for (const provider of Object.keys(RETURN_MESSAGES)) {
+    const message = RETURN_MESSAGES[provider][params.get(provider)];
+    if (!message) continue;
+    history.replaceState(null, "", "/");
+    app.insertAdjacentHTML("afterbegin", `<div class="notice ${message[0]}" role="status">${esc(message[1])}</div>`);
+  }
 }
 
 (async function boot() {

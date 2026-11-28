@@ -39,6 +39,11 @@ class ReminderNotifier(Notifier):
     ) -> str:
         """Create the reminder, or update the one identified by `ref`. Returns its id."""
 
+    def options_key(self) -> str:
+        """Settings that shape the reminder. Part of the sync fingerprint, so changing
+        them updates existing reminders."""
+        return ""
+
     @abstractmethod
     def delete(self, ref: str) -> None:
         """Delete the reminder. Must succeed if it is already gone."""

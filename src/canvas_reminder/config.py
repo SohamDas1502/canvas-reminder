@@ -15,7 +15,7 @@ import yaml
 DEFAULT_PATH = Path(__file__).with_name("config.yaml")
 # ntfy, gcal, mstodo and email are pushed to by the pipeline (email: web app only);
 # apple is pulled by an iPhone Shortcut.
-CHANNELS = ("ntfy", "gcal", "mstodo", "apple", "email")
+CHANNELS = ("ntfy", "gcal", "mstodo", "apple", "email", "todoist", "ticktick")
 REMOVED_ACTIONS = ("notify", "delete", "ignore")
 KNOWN_KEYS = {
     "channels",

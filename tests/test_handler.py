@@ -2,6 +2,7 @@
 
 import json
 import logging
+from datetime import datetime
 
 import boto3
 import pytest
@@ -9,7 +10,7 @@ import responses
 
 from canvas_reminder import handler
 from canvas_reminder.config import Config
-from tests.conftest import sample_ics
+from tests.conftest import NOW, sample_ics
 
 FEED_URL = "https://canvas.example.edu/feeds/calendars/user_FAKEtoken1234567890abcdef.ics"
 TOPIC = "fake-private-topic-8f3k2"
@@ -26,6 +27,13 @@ def lambda_env(table, monkeypatch):  # type: ignore[no-untyped-def]
     monkeypatch.setattr(handler, "_deps", None)
     # Independent of whatever the user has put in the bundled config.yaml.
     monkeypatch.setattr(handler, "load_config", lambda: Config(channels=("ntfy",)))
+
+    class Frozen:  # the sample feed's dates are fixed, so the clock must be too
+        @staticmethod
+        def now(tz: object = None) -> datetime:
+            return NOW
+
+    monkeypatch.setattr(handler, "datetime", Frozen)
     return table
 
 

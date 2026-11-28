@@ -10,6 +10,9 @@ from moto import mock_aws
 
 from canvas_reminder.http_client import make_session
 from canvas_reminder.web.feeds import FeedVault
+from canvas_reminder.web.microsoft import MicrosoftApp
+from canvas_reminder.web.ticktick import TickTickApp
+from canvas_reminder.web.todoist import TodoistApp
 from canvas_reminder.web.users import UserStore
 from canvas_reminder.web.worker import WebContext
 
@@ -74,4 +77,10 @@ def web():  # type: ignore[no-untyped-def]
             from_email="reminders@example.edu",
             ntfy_server="https://ntfy.sh",
             app_url="https://app.example.edu",
+            ms_tokens=FeedVault(boto3.client("ssm"), "/canvas-reminder-web/microsoft"),
+            ms_app=lambda: MicrosoftApp("client-123", "secret-456"),
+            todoist_tokens=FeedVault(boto3.client("ssm"), "/canvas-reminder-web/todoist"),
+            todoist_app=lambda: TodoistApp("td-client", "td-secret"),
+            ticktick_tokens=FeedVault(boto3.client("ssm"), "/canvas-reminder-web/ticktick"),
+            ticktick_app=lambda: TickTickApp("tt-client", "tt-secret"),
         )

@@ -50,3 +50,14 @@ class OAuthToken:
             self._params["refresh_token"] = rotated
             if self._on_rotated:
                 self._on_rotated(rotated)
+
+
+class StaticToken:
+    """A non-expiring access token (e.g. Todoist apps created before refresh tokens)."""
+
+    def __init__(self, access_token: str) -> None:
+        register_secret(access_token)
+        self._access = access_token
+
+    def headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._access}"}

@@ -54,7 +54,7 @@ def test_first_run_sends_one_summary_and_creates_one_event_each(world: World) ->
     summary = world.run()
     # 6 assignments in the feed: 1 in the past, 1 ignored course -> 4 tracked.
     assert summary["assignments"] == 4 and summary["new"] == 4
-    assert world.push.titles == ["Canvas reminders are on: tracking 4 assignments"]
+    assert world.push.titles == ["Duely is on: tracking 4 assignments"]
     assert world.calendar.creates == 4 and world.calendar.updates == 0
 
 
@@ -73,10 +73,7 @@ def test_due_date_change_updates_existing_reminder(world: World) -> None:
     summary = world.run(NOW + timedelta(minutes=30))
 
     assert summary["changed"] == 1
-    assert (
-        world.push.titles[-1]
-        == "Due date changed: Assignment 1: Systems Report [DEMO10001_2026_SM2]"
-    )
+    assert world.push.titles[-1] == "Due date changed: Assignment 1: Systems Report (DEMO10001)"
     assert "Was Sat 24 Oct, 11:59 pm AEDT" in world.push.sent[-1].body
     assert (world.calendar.creates, world.calendar.updates) == (4, 1)  # updated, not added
     record = world.repo.get(ESSAY)
@@ -93,7 +90,7 @@ def test_new_assignment_after_first_run_is_announced(world: World) -> None:
     world.run()
     world.use("sample.ics")
     world.run(NOW + timedelta(minutes=30))
-    assert world.push.titles[-1] == "New: Lab 4 Quiz [DEMO20002_2026_SM2]"
+    assert world.push.titles[-1] == "New: Lab 4 Quiz (DEMO20002)"
 
 
 def test_due_soon_reminders_fire_once_per_lead(world: World) -> None:
@@ -102,7 +99,7 @@ def test_due_soon_reminders_fire_once_per_lead(world: World) -> None:
     world.run(two_days_before)
     world.run(two_days_before + timedelta(minutes=30))
     assert world.push.titles[1:] == [
-        "Due in 1 day 23 hours: Assignment 1: Systems Report [DEMO10001_2026_SM2]"
+        "Due in 1 day 23 hours: Assignment 1: Systems Report (DEMO10001)"
     ]
 
     two_hours_before = datetime(2026, 10, 24, 11, 0, tzinfo=UTC)
@@ -125,7 +122,7 @@ def test_new_assignment_already_inside_lead_window_gets_one_push(repo: StateRepo
     world.run()
     world.use("sample.ics")
     world.run(datetime(2026, 10, 23, 0, 0, tzinfo=UTC))  # due in ~37h, 2d lead passed
-    assert world.push.titles[1:] == ["New: Assignment 1: Systems Report [DEMO10001_2026_SM2]"]
+    assert world.push.titles[1:] == ["New: Assignment 1: Systems Report (DEMO10001)"]
     world.run(datetime(2026, 10, 23, 0, 30, tzinfo=UTC))
     assert len(world.push.sent) == 2
 
@@ -135,7 +132,7 @@ def test_removed_assignment_notifies_once_and_keeps_reminder_by_default(world: W
     world.drop(ESSAY)
     world.run(NOW + timedelta(minutes=30))
     world.run(NOW + timedelta(hours=1))
-    assert world.push.titles[1:] == ["Removed: Assignment 1: Systems Report [DEMO10001_2026_SM2]"]
+    assert world.push.titles[1:] == ["Removed: Assignment 1: Systems Report (DEMO10001)"]
     assert world.calendar.deleted == []
     record = world.repo.get(ESSAY)
     assert record is not None and record.status is Status.REMOVED
@@ -185,10 +182,7 @@ def test_refused_push_is_released_and_retried_next_run(world: World) -> None:
     world.run(NOW + timedelta(hours=1))
     world.run(NOW + timedelta(hours=2))
     assert (
-        world.push.titles.count(
-            "Due date changed: Assignment 1: Systems Report [DEMO10001_2026_SM2]"
-        )
-        == 1
+        world.push.titles.count("Due date changed: Assignment 1: Systems Report (DEMO10001)") == 1
     )
 
 
@@ -283,5 +277,5 @@ def test_single_alert_channel_moves_to_the_next_lead(repo: StateRepository) -> N
 
 def test_first_run_summary_comes_before_urgent_reminders(world: World) -> None:
     world.run(datetime(2026, 10, 23, 0, 0, tzinfo=UTC))  # Assignment 1 already inside 2 days
-    assert world.push.titles[0].startswith("Canvas reminders are on")
+    assert world.push.titles[0].startswith("Duely is on")
     assert world.push.titles[1].startswith("Due in 1 day")

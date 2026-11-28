@@ -101,14 +101,16 @@ class StateRepository:
         fields = {"status": Status.REMOVED.value, "removed_at": now.isoformat()}
         return self._set_and_bump(uid, fields, expected_version)
 
-    def touch(self, uid: str, now: datetime) -> None:
-        self._update(
-            uid,
-            "SET #last_seen = :now",
-            "attribute_exists(#uid)",
-            {"#last_seen": "last_seen", "#uid": "uid"},
-            {":now": now.isoformat()},
-        )
+    def touch(self, uid: str, now: datetime, course_name: str = "") -> None:
+        """Mark as still in the feed (and fill in the course name if it's now known)."""
+        names = {"#last_seen": "last_seen", "#uid": "uid"}
+        values: dict[str, Any] = {":now": now.isoformat()}
+        expression = "SET #last_seen = :now"
+        if course_name:
+            expression += ", #course_name = :course_name"
+            names["#course_name"] = "course_name"
+            values[":course_name"] = course_name
+        self._update(uid, expression, "attribute_exists(#uid)", names, values)
 
     # --- idempotency guards ------------------------------------------------------------
 
@@ -151,6 +153,16 @@ class StateRepository:
             "#lease = :lease",
             {"#refs": "refs", "#channel": channel, "#lease": f"lease_{channel}"},
             {":ref": {"ref": ref, "hash": content_hash}, ":lease": lease},
+        )
+
+    def set_ref(self, uid: str, channel: str, ref: str, content_hash: str) -> bool:
+        """Record what a pull-based channel (the Apple Shortcut) has confirmed it holds."""
+        return self._update(
+            uid,
+            "SET #refs.#channel = :ref",
+            "attribute_exists(#uid)",
+            {"#refs": "refs", "#channel": channel, "#uid": "uid"},
+            {":ref": {"ref": ref, "hash": content_hash}},
         )
 
     def drop_ref(self, uid: str, channel: str) -> None:
@@ -201,6 +213,7 @@ def _assignment_fields(a: Assignment) -> dict[str, Any]:
         "due": a.due.isoformat(),
         "description": a.description[:DESCRIPTION_LIMIT],
         "url": a.url,
+        "course_name": a.course_name,
         "content_hash": a.content_hash,
         "ttl": int((a.due + TTL_AFTER_DUE).timestamp()),
     }
@@ -221,6 +234,7 @@ def _from_item(item: dict[str, Any]) -> StoredAssignment:
         previous_due=datetime.fromisoformat(previous_due) if previous_due else None,
         sent=frozenset(item.get("sent", ())),
         refs={k: dict(v) for k, v in item.get("refs", {}).items()},
+        course_name=item.get("course_name") or "",
     )
 
 

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -20,7 +22,7 @@ SITE = ROOT / "web" / "site"
 STACK = "canvas-reminder-web"
 REGION = "ap-southeast-2"
 # HTML and config must update immediately; static assets can be cached briefly.
-NO_CACHE = {".html", ".json", ".js", ".css"}
+NO_CACHE = {".html", ".json", ".js", ".css", ".shortcut"}
 
 
 def main() -> None:
@@ -37,6 +39,10 @@ def main() -> None:
         ContentType="application/json",
         CacheControl="no-cache",
     )
+    shortcut = SITE / "Duely.shortcut"
+    if not shortcut.exists():  # signing needs macOS; rebuild rather than publish without it
+        print("  Duely.shortcut missing: rebuilding it")
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "build_shortcut.py")], check=True)
     for path in sorted(SITE.rglob("*")):
         if path.is_dir() or path.name.startswith("."):
             continue

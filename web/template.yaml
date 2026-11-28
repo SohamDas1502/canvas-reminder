@@ -24,10 +24,37 @@ Parameters:
   ScheduleExpression:
     Type: String
     Default: rate(30 minutes)
+  SearchMonthlyCap:
+    Type: Number
+    Default: 900
+    MinValue: 0
+    Description: Most course-name web searches per month (Brave includes $5 = 1,000 searches free monthly)
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 17
+    MinValue: 1
+    Description: Monthly AWS cost (USD, whole account) to warn about; emails at about 40% and 100%
   LogLevel:
     Type: String
     Default: INFO
     AllowedValues: [DEBUG, INFO, WARNING, ERROR]
+  MailDomain:
+    Type: String
+    Default: ""
+    Description: Your own domain to send from (reminders@<domain>, DKIM-signed); empty = send from FromEmail
+  SiteDomain:
+    Type: String
+    Default: ""
+    Description: Your own domain for the website (e.g. myduely.com); empty = the CloudFront address
+  SiteCertificateArn:
+    Type: String
+    Default: ""
+    Description: ACM certificate in us-east-1 covering SiteDomain and www.SiteDomain
+    AllowedPattern: "^(arn:aws[a-zA-Z-]*:acm:us-east-1:\\d{12}:certificate/.+)?$"
+
+Conditions:
+  HasMailDomain: !Not [!Equals [!Ref MailDomain, ""]]
+  HasSiteDomain: !Not [!Equals [!Ref SiteDomain, ""]]
 
 Globals:
   Function:
@@ -40,13 +67,33 @@ Globals:
         USERS_TABLE: !Ref UsersTable
         ASSIGNMENTS_TABLE: !Ref AssignmentsTable
         FEED_PARAMETER_PATH: !Sub /${AWS::StackName}/feeds
-        FROM_EMAIL: !Ref FromEmail
+        MS_APP_PARAMETER: !Sub /${AWS::StackName}/microsoft-app
+        MS_TOKEN_PATH: !Sub /${AWS::StackName}/microsoft
+        TODOIST_APP_PARAMETER: !Sub /${AWS::StackName}/todoist-app
+        TODOIST_TOKEN_PATH: !Sub /${AWS::StackName}/todoist
+        TICKTICK_APP_PARAMETER: !Sub /${AWS::StackName}/ticktick-app
+        TICKTICK_TOKEN_PATH: !Sub /${AWS::StackName}/ticktick
+        COURSE_NAMES_TABLE: !Ref CourseNamesTable
+        SEARCH_API_KEY_PARAMETER: !Sub /${AWS::StackName}/search-api-key
+        SEARCH_MONTHLY_CAP: !Ref SearchMonthlyCap
+        FROM_EMAIL: !If [HasMailDomain, !Sub "reminders@${MailDomain}", !Ref FromEmail]
         APP_URL_PARAMETER: !Sub /${AWS::StackName}/app-url
         NTFY_SERVER: !Ref NtfyServer
         LOG_LEVEL: !Ref LogLevel
 
 Resources:
   # --- Data ---------------------------------------------------------------------------
+  # Course names, shared per university: pk = "<university domain>#<code>", plus a
+  # monthly search counter. Expired entries are rechecked (TTL).
+  CourseNamesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }]
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }]
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      SSESpecification: { SSEEnabled: true }
+
   UsersTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -90,6 +137,14 @@ Resources:
           - { Name: verified_email, Priority: 1 }
       Schema:
         - { Name: email, AttributeDataType: String, Required: true, Mutable: true }
+      # Sign-in codes from your own domain through SES. Cognito's built-in sender is
+      # capped at about 50 emails a day, which a public launch would hit within hours.
+      EmailConfiguration: !If
+        - HasMailDomain
+        - EmailSendingAccount: DEVELOPER
+          SourceArn: !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${MailDomain}
+          From: !Sub "Duely <signin@${MailDomain}>"
+        - !Ref AWS::NoValue
 
   UserPoolClient:
     Type: AWS::Cognito::UserPoolClient
@@ -112,6 +167,18 @@ Resources:
     Type: AWS::SES::EmailIdentity
     Properties:
       EmailIdentity: !Ref FromEmail
+
+  # Your own domain: mail is DKIM-signed (and bounces go to mail.<domain>), so it passes
+  # SPF, DKIM and DMARC and lands in the inbox. Add the DNS records from `make web-dns`.
+  MailDomainIdentity:
+    Type: AWS::SES::EmailIdentity
+    Condition: HasMailDomain
+    Properties:
+      EmailIdentity: !Ref MailDomain
+      DkimSigningAttributes: { NextSigningKeyLength: RSA_2048_BIT }
+      MailFromAttributes:
+        MailFromDomain: !Sub mail.${MailDomain}
+        BehaviorOnMxFailure: USE_DEFAULT_VALUE
 
   # --- Work queue -----------------------------------------------------------------------
   WorkQueue:
@@ -204,11 +271,31 @@ Resources:
               - Effect: Allow
                 Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
                 Resource: !GetAtt AssignmentsTable.Arn
+              - Sid: CourseNames
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource: !GetAtt CourseNamesTable.Arn
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/search-api-key
               # Feed links are SecureString parameters under the aws/ssm managed key,
               # whose key policy already allows decryption through SSM in this account.
               - Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/app-url
+              - Sid: ConnectedAppTokens  # read + save rotated tokens
+                Effect: Allow
+                Action: [ssm:GetParameter, ssm:PutParameter]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/microsoft/*
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/todoist/*
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/ticktick/*
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/microsoft-app
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/todoist-app
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/ticktick-app
               - Sid: ReadFeedLinks
                 Effect: Allow
                 Action: ssm:GetParameter
@@ -263,11 +350,32 @@ Resources:
                 Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
                 Resource: !GetAtt UsersTable.Arn
               - Effect: Allow
-                Action: [dynamodb:Query, dynamodb:BatchWriteItem]
+                # UpdateItem: the Apple Shortcut confirming a reminder it added
+                Action: [dynamodb:Query, dynamodb:BatchWriteItem, dynamodb:UpdateItem]
                 Resource: !GetAtt AssignmentsTable.Arn
+              - Sid: CourseNames
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource: !GetAtt CourseNamesTable.Arn
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/search-api-key
               - Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/app-url
+              - Sid: ConnectApps
+                Effect: Allow
+                Action: [ssm:PutParameter, ssm:DeleteParameter]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/microsoft/*
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/todoist/*
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/ticktick/*
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/microsoft-app
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/todoist-app
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/ticktick-app
               - Sid: StoreAndDeleteFeedLinks
                 Effect: Allow
                 Action: [ssm:PutParameter, ssm:DeleteParameter]
@@ -275,6 +383,10 @@ Resources:
               - Effect: Allow
                 Action: ses:SendEmail
                 Resource: !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/*
+              - Sid: QueueFirstRun  # a new student's first run starts right away
+                Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt WorkQueue.Arn
               - Sid: DeleteMyAccount
                 Effect: Allow
                 Action: cognito-idp:AdminDeleteUser
@@ -311,6 +423,7 @@ Resources:
       Environment:
         Variables:
           USER_POOL_ID: !Ref UserPool
+          WORK_QUEUE_URL: !Ref WorkQueue
       Events:
         GetMe: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me, Method: GET } }
         DeleteMe: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me, Method: DELETE } }
@@ -319,6 +432,40 @@ Resources:
         SendTest: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me/test, Method: POST } }
         NewAppleToken: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me/apple-token, Method: POST } }
         ListAssignments: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me/assignments, Method: GET } }
+        MicrosoftConnect: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me/microsoft/connect, Method: POST } }
+        MicrosoftDisconnect: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me/microsoft/disconnect, Method: POST } }
+        MicrosoftCallback:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/oauth/microsoft/callback
+            Method: GET
+            Auth: { Authorizer: NONE }  # Microsoft redirects the browser here; the state proves the user
+        TodoistConnect: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me/todoist/connect, Method: POST } }
+        TodoistDisconnect: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me/todoist/disconnect, Method: POST } }
+        TodoistCallback:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/oauth/todoist/callback
+            Method: GET
+            Auth: { Authorizer: NONE }  # Todoist redirects the browser here; the state proves the user
+        TickTickConnect: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me/ticktick/connect, Method: POST } }
+        TickTickDisconnect: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /api/me/ticktick/disconnect, Method: POST } }
+        TickTickCallback:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/oauth/ticktick/callback
+            Method: GET
+            Auth: { Authorizer: NONE }  # TickTick redirects the browser here; the state proves the user
+        AppleAck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/apple/ack
+            Method: POST
+            Auth: { Authorizer: NONE }  # the Shortcut authenticates with its own token
         AppleFeed:
           Type: HttpApi
           Properties:
@@ -390,12 +537,19 @@ Resources:
 
   Distribution:
     Type: AWS::CloudFront::Distribution
+    Metadata:
+      cfn-lint: { config: { ignore_checks: [W1030] } }  # cert ARN is only used when set
     Properties:
       DistributionConfig:
         Enabled: true
         Comment: !Sub ${AWS::StackName} website
         DefaultRootObject: index.html
         HttpVersion: http2and3
+        Aliases: !If [HasSiteDomain, [!Ref SiteDomain, !Sub "www.${SiteDomain}"], !Ref AWS::NoValue]
+        ViewerCertificate: !If
+          - HasSiteDomain
+          - { AcmCertificateArn: !Ref SiteCertificateArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+          - !Ref AWS::NoValue
         PriceClass: PriceClass_All
         Origins:
           - Id: site
@@ -427,7 +581,24 @@ Resources:
     Properties:
       Name: !Sub /${AWS::StackName}/app-url
       Type: String
-      Value: !Sub https://${Distribution.DomainName}
+      Value: !If [HasSiteDomain, !Sub "https://${SiteDomain}", !Sub "https://${Distribution.DomainName}"]
+
+  # --- Cost warnings (to you). Warns only: paying users are never cut off. -------------
+  CostBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub ${AWS::StackName}-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudgetUsd, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 40, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlarmEmail }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlarmEmail }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlarmEmail }]
 
   # --- Alarms (to you, the operator) ----------------------------------------------------
   AlarmTopic:
@@ -468,7 +639,9 @@ Resources:
 
 Outputs:
   SiteUrl:
-    Value: !Sub https://${Distribution.DomainName}
+    Value: !If [HasSiteDomain, !Sub "https://${SiteDomain}", !Sub "https://${Distribution.DomainName}"]
+  DistributionDomain:
+    Value: !GetAtt Distribution.DomainName
   SiteBucket:
     Value: !Ref SiteBucket
   DistributionId:

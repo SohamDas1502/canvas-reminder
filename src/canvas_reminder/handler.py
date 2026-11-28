@@ -10,6 +10,7 @@ from typing import Any
 import boto3
 
 from .config import load_config
+from .courses import CourseNames
 from .http_client import make_session
 from .ics import fetch_ics
 from .notifiers import build_notifiers
@@ -40,6 +41,7 @@ def build_deps() -> Deps:
         notifiers=build_notifiers(config, secrets, session, setup_errors),
         fetch_feed=lambda: fetch_ics(session, secrets.get("ics-url")),
         setup_errors=setup_errors,
+        course_names=CourseNames(session),
     )
 
 

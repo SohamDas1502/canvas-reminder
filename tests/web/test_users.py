@@ -126,3 +126,12 @@ def test_delete_removes_only_that_users_data(web: WebContext) -> None:
     web.users.delete("u1", web.assignments)  # deleting twice is harmless
     assert web.users.get("u1") is None and web.repo("u1").load_all() == {}
     assert web.users.get("u2") is not None and len(web.repo("u2").load_all()) == 3
+
+
+def test_every_web_channel_is_a_valid_config_channel(web: WebContext) -> None:
+    """Regression: a channel the web app offers must also pass config validation, or every
+    scheduled run for that user crashes."""
+    from canvas_reminder.web.users import WEB_CHANNELS, UserSettings
+
+    settings = UserSettings(user_id="u", email="a@example.edu", channels=WEB_CHANNELS)
+    assert set(settings.to_config("https://ntfy.sh").channels) == set(WEB_CHANNELS)

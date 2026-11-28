@@ -58,7 +58,7 @@ def test_feed_link_is_checked_then_saved_with_a_preview(call, web) -> None:  # t
     assert status == 200 and body["upcoming_count"] == 5
     assert body["preview"][0] == {
         "title": "Assignment 1: Systems Report",
-        "course": "DEMO10001_2026_SM2",
+        "course": "DEMO10001",
         "due": "Sat 24 Oct, 11:59 pm AEDT",
     }
     assert web.users.feed_url("alice") == FEED
@@ -88,7 +88,7 @@ def test_test_message_goes_to_each_channel_and_is_rate_limited(call, web) -> Non
     call("PUT /api/me/preferences", {"channels": ["email", "ntfy"], "lead_times": ["1d"]})
     status, body = call("POST /api/me/test")
     assert status == 200 and body["results"] == {"ntfy": "sent", "email": "sent"}
-    assert web.ses.subjects == ["Test reminder from Canvas Reminders"]
+    assert web.ses.subjects == ["Test: you're all set"]
     status, body = call("POST /api/me/test")
     assert status == 429
 
@@ -110,7 +110,8 @@ def test_apple_feed_needs_a_valid_token_and_the_channel_on(call, web) -> None:  
 
     assert call("GET /api/apple/feed", user=None)[0] == 401
     assert call("GET /api/apple/feed", user=None, headers={"Authorization": "Bearer x.y"})[0] == 401
-    assert call("GET /api/apple/feed", user=None, headers=auth)[0] == 404  # apple not chosen
+    call("PUT /api/me/preferences", {"channels": ["email"], "lead_times": ["2d"]})
+    assert call("GET /api/apple/feed", user=None, headers=auth)[0] == 404  # apple turned off
 
     call("PUT /api/me/preferences", {"channels": ["apple"], "lead_times": ["2d"]})
     status, feed = call("GET /api/apple/feed", user=None, headers=auth)
@@ -145,3 +146,37 @@ def test_unexpected_errors_are_generic(call, web, monkeypatch) -> None:  # type:
     monkeypatch.setattr(web.users, "ensure", boom)
     status, body = call("GET /api/me")
     assert status == 500 and "internal detail" not in body["error"]
+
+
+def test_send_test_never_touches_connected_app_tokens(call, web, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Regression: the API may not read To Do/Todoist/TickTick tokens, so "Send a test" must
+    only build the channels that send right away."""
+    call("GET /api/me")
+    web.users.set_connected("todoist", "alice", True, NOW)
+
+    def forbidden(user_id: str) -> str:
+        raise AssertionError("the API must not read connected-app tokens")
+
+    monkeypatch.setattr(web.todoist_tokens, "get", forbidden)
+    status, body = call("POST /api/me/test")[:2]
+    assert status == 200 and body["results"] == {"email": "sent"}
+
+
+@responses.activate
+def test_saving_the_feed_queues_a_first_run(call, web) -> None:  # type: ignore[no-untyped-def]
+    responses.get(FEED, body=sample_ics())
+    call("PUT /api/me/feed", {"url": FEED})
+    messages = web.sqs.receive_message(QueueUrl=web.queue_url).get("Messages", [])
+    assert [json.loads(m["Body"]) for m in messages] == [{"user": "alice"}]
+
+
+@responses.activate
+def test_setting_up_the_shortcut_turns_apple_on(call, web) -> None:  # type: ignore[no-untyped-def]
+    responses.get(FEED, body=sample_ics())
+    call("PUT /api/me/feed", {"url": FEED})
+    worker.run_for_user(web, "alice", NOW)
+    _, body = call("POST /api/me/apple-token")
+
+    assert call("GET /api/me")[1]["channels"] == ["email", "apple"]
+    auth = {"Authorization": f"Bearer {body['token']}"}
+    assert call("GET /api/apple/feed", user=None, headers=auth)[0] == 200

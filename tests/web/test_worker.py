@@ -44,8 +44,8 @@ def test_users_are_isolated_and_runs_are_idempotent(web: WebContext) -> None:
 
     run_for_user(web, "alice", NOW)
     run_for_user(web, "bob", NOW)
-    assert web.ses.to("alice@example.edu") == ["Canvas reminders are on: tracking 5 assignments"]
-    assert web.ses.to("bob@example.edu") == ["Canvas reminders are on: tracking 5 assignments"]
+    assert web.ses.to("alice@example.edu") == ["Duely is on: tracking 5 assignments"]
+    assert web.ses.to("bob@example.edu") == ["Duely is on: tracking 5 assignments"]
     ntfy_posts = [c for c in responses.calls if c.request.method == "POST"]
     assert len(ntfy_posts) == 1  # only alice chose ntfy
     alice_topic = web.users.get("alice").ntfy_topic  # type: ignore[union-attr]
@@ -106,7 +106,7 @@ def test_daily_summary_sent_once_at_8am_melbourne(web: WebContext) -> None:
     run_for_user(web, "alice", eight_am + timedelta(minutes=30))  # 8:40, same day
     run_for_user(web, "alice", eight_am + timedelta(hours=2))  # 10:10, not digest hour
     summaries = [s for s in web.ses.subjects if "summary" in s]
-    assert summaries == ["Your daily Canvas summary: 1 due in the next 2 days"]
+    assert summaries == ["Your daily summary: 1 due in the next 2 days"]
 
 
 @responses.activate

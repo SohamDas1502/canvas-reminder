@@ -54,7 +54,7 @@ def test_humanize(delta: timedelta, text: str) -> None:
 def test_event_messages() -> None:
     record = stored(make_assignment())
     new = event_message(record, NOW)
-    assert new.title == "New: Essay [ABC10001_2026_SM2]"
+    assert new.title == "New: Essay (ABC10001)"
     assert "Sat 24 Oct, 11:59 pm AEDT" in new.body and new.click == record.url
 
     moved = replace(record, version=2, previous_due=DUE - timedelta(days=1))

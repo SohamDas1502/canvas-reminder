@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Help · Canvas Reminder</title>
+  <title>Help · Duely</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <div class="wrap">
-    <header class="top"><a class="brand" href="/" style="color:inherit;text-decoration:none"><span class="brand-mark" aria-hidden="true">✓</span>Canvas Reminder</a></header>
+    <header class="top"><a class="brand" href="/" style="color:inherit;text-decoration:none"><span class="brand-mark" aria-hidden="true">✓</span>Duely</a></header>
 
     <section class="card" id="canvas">
       <h1>Help</h1>
@@ -25,34 +25,63 @@
       <h2>Phone notifications (ntfy)</h2>
       <ol class="howto">
         <li>Install the free <strong>ntfy</strong> app from the App Store or Google Play.</li>
-        <li>Tap <strong>+</strong>, paste the topic shown on your Canvas Reminder setup page, and tap <strong>Subscribe</strong>. Leave the server as <code>ntfy.sh</code>.</li>
+        <li>Tap <strong>+</strong>, paste the topic shown on your Duely setup page, and tap <strong>Subscribe</strong>. Leave the server as <code>ntfy.sh</code>.</li>
         <li>Allow notifications when your phone asks.</li>
-        <li>Back on Canvas Reminder, press <strong>Send a test</strong>.</li>
+        <li>Back on Duely, press <strong>Send a test</strong>.</li>
       </ol>
       <p class="small muted">Your topic is a long random name that only you know. Don't share it: anyone with it can see your reminders.</p>
     </section>
 
     <section class="card" id="apple">
-      <h2>Apple Reminders (iPhone Shortcut)</h2>
-      <p>Apple doesn't let websites add to Reminders directly, so a Shortcut on your iPhone fetches your upcoming assignments and adds them for you.</p>
+      <h2>Apple Reminders (iPhone)</h2>
+      <p>Your assignments go into Apple's Reminders app, each on its due date (or earlier, if you choose). Do this on your iPhone:</p>
       <ol class="howto">
-        <li>On your dashboard, open <strong>Where you're reminded</strong>, tick <strong>Apple Reminders</strong>, and press <strong>Create my Shortcut token</strong>. Keep that page open.</li>
-        <li>In the <strong>Reminders</strong> app, create a list called <strong>Canvas</strong>.</li>
-        <li>In the <strong>Shortcuts</strong> app, tap <strong>+</strong> and name it <strong>Canvas Reminders</strong>.</li>
-        <li>Add <strong>Get Contents of URL</strong>. Paste the feed address from the setup page. Tap <em>Show More</em>, then under <em>Headers</em> add <strong>Authorization</strong> with the <code>Bearer …</code> value from the setup page.</li>
-        <li>Add <strong>Get Dictionary Value</strong>: get <em>Value</em> for <code>items</code>.</li>
-        <li>Add <strong>Repeat with Each</strong>. Inside it:
-          <ol>
-            <li><strong>Get Dictionary Value</strong> <code>tag</code> from <em>Repeat Item</em>, then <strong>Find Reminders</strong> where <em>Notes</em> contains it and <em>List</em> is <em>Canvas</em> (limit 1).</li>
-            <li><strong>If</strong> the <code>action</code> of the <em>Repeat Item</em> is <code>delete</code>: <strong>Remove Reminders</strong>.</li>
-            <li><strong>Otherwise, if</strong> a reminder was found: <strong>Edit Reminder</strong> to set its <em>Due Date</em> to <code>due</code> and <em>Alert</em> to <code>alert</code>.</li>
-            <li><strong>Otherwise</strong>: <strong>Add New Reminder</strong> with <code>title</code>, list <em>Canvas</em>, due date <code>due</code>, alert <code>alert</code> and notes <code>notes</code>.</li>
-          </ol>
-          Turn <code>due</code> and <code>alert</code> into dates with <strong>Get Dates from Input</strong>.
-        </li>
-        <li>In <strong>Automation</strong>, tap <strong>+</strong> → <strong>Time of Day</strong>, choose 8:00 am daily, <strong>Run Immediately</strong>, and pick <em>Canvas Reminders</em>. Add 1 pm and 6 pm too, so alerts move to your next reminder time promptly.</li>
+        <li>On your dashboard, open <strong>Where you're reminded</strong>, tick <strong>Apple Reminders</strong>, press <strong>Save</strong>, then <strong>Start setup</strong>.</li>
+        <li><strong>Copy</strong> the code it shows (it's shown only once).</li>
+        <li>Tap <strong>Get the shortcut</strong> → <strong>Add Shortcut</strong>, and paste the code when it asks.</li>
+        <li>Open the Shortcuts app and tap <strong>Duely</strong> once. Tap <strong>Allow</strong> when asked. Your assignments appear in Reminders.</li>
+        <li><strong>Make it automatic:</strong> Shortcuts → <strong>Automation</strong> → <strong>+</strong> → <strong>Time of Day</strong> → 8:00 am, Daily → <strong>Run Immediately</strong> → <strong>Next</strong> → pick <strong>Duely</strong>.</li>
       </ol>
-      <p class="small muted">Action names differ slightly between iOS versions (older versions call "Edit Reminder" "Set … of Reminder").</p>
+      <h3>Good to know</h3>
+      <ul>
+        <li>Alerts on reminders already on your phone go off even if the shortcut doesn't run. Running it daily just picks up new assignments.</li>
+        <li>If a due date changes in Canvas, you get a new reminder starting with <strong>"Updated:"</strong>. You can delete the old one.</li>
+        <li>Each assignment is added only once, even if you run the shortcut many times.</li>
+        <li>Want them in their own list? Create a "Canvas" list in Reminders, then in the shortcut tap <strong>Reminders</strong> in the "Add … to Reminders" step and pick <strong>Canvas</strong>.</li>
+        <li>Apple doesn't let websites create automations, so step 5 is the only one you do by hand.</li>
+      </ul>
+    </section>
+
+    <section class="card" id="todo">
+      <h2>Microsoft To Do</h2>
+      <ol class="howto">
+        <li>On your dashboard, open <strong>Where you're reminded</strong> and press <strong>Connect Microsoft To Do</strong>.</li>
+        <li>Sign in with Microsoft and press <strong>Accept</strong>. You come straight back here.</li>
+        <li>Choose the <strong>task due date</strong> (the Canvas date, or 1–3 days early so you finish ahead) and whether the task should <strong>repeat</strong> every day or week until it's due.</li>
+        <li>Within 30 minutes a <strong>Canvas</strong> list appears in To Do with one task per assignment. Due dates update when Canvas changes.</li>
+      </ol>
+      <p class="small muted">If you see "needs admin approval", your university doesn't allow connecting apps to student accounts. Use a personal Microsoft account (Outlook, Hotmail) instead. Ticking a task off in To Do doesn't change anything in Canvas.</p>
+    </section>
+
+    <section class="card" id="todoist">
+      <h2>Todoist</h2>
+      <ol class="howto">
+        <li>On your dashboard, open <strong>Where you're reminded</strong> and press <strong>Connect Todoist</strong>.</li>
+        <li>Sign in to Todoist and press <strong>Agree</strong>. You come straight back here.</li>
+        <li>Under <strong>Task settings</strong>, choose the task due date and whether it repeats until it's due. These apply to Todoist and Microsoft To Do.</li>
+        <li>Within 30 minutes a <strong>Canvas</strong> project appears in Todoist with one task per assignment.</li>
+      </ol>
+      <p class="small muted">Todoist only sends reminder alerts on Todoist Pro; on the free plan you'll still see each task on its due date.</p>
+    </section>
+
+    <section class="card" id="ticktick">
+      <h2>TickTick</h2>
+      <ol class="howto">
+        <li>On your dashboard, open <strong>Where you're reminded</strong> and press <strong>Connect TickTick</strong>.</li>
+        <li>Sign in to TickTick and press <strong>Allow</strong>. You come straight back here.</li>
+        <li>Within 30 minutes a <strong>Canvas</strong> list appears in TickTick, one task per assignment, with a reminder at each of your reminder times.</li>
+      </ol>
+      <p class="small muted">Reminders work on TickTick's free plan. The task settings (due date, repeat) are shared with To Do and Todoist.</p>
     </section>
 
     <section class="card" id="email">
